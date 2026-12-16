@@ -56,26 +56,6 @@ class BatchAPI:
                 return "https://public.bybit.com/trading"
 
     @staticmethod
-    def _create_filename(
-        product: BaseProduct, resolution: Resolution, date: str | datetime.date
-    ) -> str:
-        if resolution.is_quote():
-            from pfund_kit.utils.temporal import convert_to_date
-
-            orderbook_levels = 200
-            # NOTE: somehow after this date, the orderbook (non-spot) levels are changed from 500 to 200
-            cutoff_date = "2025-08-21"
-            is_before_cutoff = convert_to_date(date) < convert_to_date(cutoff_date)
-            if not product.is_crypto_spot() and is_before_cutoff:
-                orderbook_levels = 500
-            return f"{date}_{product.symbol}_ob{orderbook_levels}.data.zip"
-        else:
-            if product.is_crypto_spot():
-                return f"{product.symbol}_{date}.csv.gz"
-            else:
-                return f"{product.symbol}{date}.csv.gz"
-
-    @staticmethod
     def _get(url: str, params: dict[str, Any] | None = None) -> bytes | None:
         """Returns the file content, or None if Bybit has no file at the url (404), e.g. a date with no data.
 
@@ -83,73 +63,48 @@ class BatchAPI:
         """
         import httpx2
 
-        response: Response = httpx2.get(url, params=params)
+        response: Response = httpx2.get(url, params=params, timeout=60)
         if response.status_code == httpx2.codes.NOT_FOUND:
             return None
         return response.raise_for_status().content
-
-    def _create_url(
-        self, product: BaseProduct, resolution: Resolution, date: str | datetime.date
-    ) -> str:
-        base_url = self._get_base_url(product, resolution)
-        filename = self._create_filename(product, resolution, date)
-        url = f"{base_url}/{product.symbol}/{filename}"
-        return url
-
-    def _convert_orderbook_data_to_df(self, zipped_data: bytes) -> pl.DataFrame:
-        from pfeed.utils.compression import decompress
-
-        data = decompress(zipped_data)
-        df = pl.read_ndjson(data)
-        # flatten nested structs (one level) to mimic pd.json_normalize
-        struct_cols = [
-            name for name, dtype in df.schema.items() if isinstance(dtype, pl.Struct)
-        ]
-        if struct_cols:
-            df = df.unnest(struct_cols)
-        return df
 
     def get_data(
         self, product: BaseProduct, resolution: Resolution, date: str | datetime.date
     ) -> pl.LazyFrame | None:
         if product.is_option():
-            raise NotImplementedError("Bybit does not provide options data")
-        url = self._create_url(product, resolution, date)
+            raise ValueError("Bybit option bundles are unsupported by this batch API")
+        if resolution.is_quote():
+            import re
+
+            from pfund_blocks.resolution import Resolution
+
+            from .depth import discover, read_depth
+
+            if resolution != Resolution("QUOTE_L2"):
+                raise ValueError("Bybit archives provide native L2 only")
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", product.symbol):
+                raise ValueError("Invalid Bybit symbol")
+            day = datetime.date.fromisoformat(str(date))
+            base = f"{self._get_base_url(product, resolution)}/{product.symbol}/"
+            listing = self._get(base)
+            if listing is None:
+                return None
+            frames = []
+            for url in discover(listing, base, product.symbol, day):
+                payload = self._get(url)
+                if payload is None:
+                    return None
+                frames.append(read_depth(payload, product.symbol, day))
+            return pl.concat(frames, how="diagonal_relaxed").lazy() if frames else None
+
+        base_url = self._get_base_url(product, resolution)
+        separator = "_" if product.is_crypto_spot() else ""
+        filename = f"{product.symbol}{separator}{date}.csv.gz"
+        url = f"{base_url}/{product.symbol}/{filename}"
         zipped_data = self._get(url)
         if zipped_data is None:
             return None
-        if not resolution.is_quote():
-            import io
+        import io
 
-            # pl.read_csv handles gzip via magic bytes — no manual decompress
-            # infer_schema_length=None scans all rows, e.g. inverse products' int 'size'
-            # can contain values in scientific notation (1.099309e+06) deep into the file
-            return pl.read_csv(io.BytesIO(zipped_data), infer_schema_length=None).lazy()
-        else:
-            raise NotImplementedError("orderbook data is not supported yet")
-            # TODO: it's quote_L2 data, need to support converting to quote_L1, converting to different number of levels (e.g. 10quote_L1) etc.
-            # NOTE for the 'data.u' field in data:
-            # Update ID. Is a sequence. Occasionally, you'll receive "u"=1, which is a snapshot data due to the restart of the service.
-            # So please overwrite your local orderbook
-            # df: pl.DataFrame = self._convert_orderbook_data_to_df(zipped_data)
-            # return df
-
-    # def _get_downloadable_symbols(self, ptype: str, epdt: str):
-    #     '''Get external file names (e.g. BTCUSDT2022-10-04.csv.gz)'''
-    #     from bs4 import BeautifulSoup
-    #     url = '/'.join([self.URLS[ptype], epdt])
-    #     if res := self._get(url, frequency=1, num_retry=3):
-    #         soup = BeautifulSoup(res.text, 'html.parser')
-    #         efilenames = [node.get('href') for node in soup.find_all('a')]
-    #         return efilenames
-
-    # def _get_symbols_by_asset_type(self, ptype: str):
-    #     import re
-    #     from bs4 import BeautifulSoup
-    #     ptype = ptype.upper()
-    #     pattern = re.compile(self.DATA_NAMING_REGEX_PATTERNS[ptype])
-    #     url = self.URLS[ptype]
-    #     if res := self._get(url):
-    #         soup = BeautifulSoup(res.text, 'html.parser')
-    #         epdts = [node.get('href').replace('/', '') for node in soup.find_all('a') if pattern.search(node.get('href'))]
-    #         return epdts
+        # Scan all rows for scientific notation in inverse product sizes.
+        return pl.read_csv(io.BytesIO(zipped_data), infer_schema_length=None).lazy()

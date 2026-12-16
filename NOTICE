@@ -1,0 +1,4 @@
+Historical archive discovery adapted from MarketForge, originally developed by Pavlo Vanat.
+Copyright © 2026 MarketForge contributors.
+https://github.com/flowdrivenml/marketforge
+Modified to support synchronous PFeed batch requests and daily loading.

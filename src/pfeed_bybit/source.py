@@ -13,7 +13,7 @@ from pfeed.enums import (
     DataType,
 )
 from pfeed.source import BaseSource, SourceMetadata
-from pfund_blocks.enums import Environment, DataCategory
+from pfund_blocks.enums import DataCategory, Environment
 from pfund_bybit.adapter import BybitAdapter
 
 from pfeed_bybit.batch_api import BatchAPI
@@ -30,6 +30,13 @@ class Bybit[PipelineT: bool = Literal[False]](BaseSource[PipelineT]):
         url="https://www.bybit.com",
         data_categories={
             DataCategory.MARKET_DATA: {
+                DataType.QUOTE_L2: [
+                    "CRYPTO",
+                    "PERPETUAL",
+                    "INVERSE-PERPETUAL",
+                    "FUTURE",
+                    "INVERSE-FUTURE",
+                ],
                 DataType.TICK: [
                     "PERPETUAL",
                     "INVERSE-PERPETUAL",
@@ -71,7 +78,9 @@ class Bybit[PipelineT: bool = Literal[False]](BaseSource[PipelineT]):
     ) -> StreamAPI:
         environment = Environment(env.upper())
         if environment not in (Environment.PAPER, Environment.LIVE):
-            raise ValueError(f"{self.name} streaming only supports PAPER and LIVE, got {environment}")
+            raise ValueError(
+                f"{self.name} streaming only supports PAPER and LIVE, got {environment}"
+            )
         if self._stream_api is None:
             self._stream_api = StreamAPI(env=environment)
         elif self._stream_api.env != environment:

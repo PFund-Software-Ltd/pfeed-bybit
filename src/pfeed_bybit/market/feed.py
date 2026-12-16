@@ -16,7 +16,7 @@ from pfeed.market.data_model import MarketDataModel
 class BybitMarketFeed[PipelineT: bool = Literal[False]](
     pe.MarketFeed["Bybit[PipelineT]", "MarketFeedBaseRequest", MarketDataModel, PipelineT]
 ):
-    downloaded_data_date_cols: ClassVar[list[str]] = ["timestamp"]
+    downloaded_data_date_cols: ClassVar[list[str]] = ["timestamp", "ts"]
     # Bybit's batch API serves one file per product per day
     download_dataflow_per_date: ClassVar[bool] = True
 
