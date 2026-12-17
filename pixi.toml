@@ -4,7 +4,7 @@ channels = ["conda-forge"]
 name = "pfeed-bybit"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64", "win-64"]
 # NOTE: should match with setup-pixi in ci.yml
-requires-pixi = ">=0.84.1"
+requires-pixi = ">=0.86.0"
 # FIXME: set it back to "14 days" when the package is stable
 exclude-newer = "0d"
 
@@ -23,8 +23,8 @@ depends-on = [
 [dependencies]
 
 [pypi-dependencies]
-pfeed = ">=0.0.25"
-pfund-bybit = ">=0.0.3"
+pfeed = ">=0.0.26"
+pfund-bybit = ">=0.0.4"
 
 [environments]
 default = ["py313", "dev", "test"]
@@ -34,7 +34,7 @@ py315 = ["py315", "test"]
 
 [feature.dev.pypi-dependencies]
 pfeed-bybit = { path = ".", editable = true }
-afterpython = ">=0.5.3"
+afterpython = ">=0.5.6"
 # pfeed = { path = "../..", editable = true }  # TEMP
 # pfund-bybit = { path = "../../../pfund/venues/pfund-bybit", editable = true }  # TEMP
 
